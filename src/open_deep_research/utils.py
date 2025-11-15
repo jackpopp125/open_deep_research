@@ -213,6 +213,104 @@ async def summarize_webpage(model: BaseChatModel, webpage_content: str) -> str:
         return webpage_content
 
 ##########################
+# Twitter X API Search Tool Utils
+##########################
+TWITTER_SEARCH_DESCRIPTION = (
+    "A Twitter (X) search tool for finding and analyzing recent tweets and posts. "
+    "Useful for gathering real-time social media insights, trending topics, and public opinions."
+)
+
+@tool(description=TWITTER_SEARCH_DESCRIPTION)
+async def twitter_search(
+    queries: List[str],
+    max_results: Annotated[int, InjectedToolArg] = 10,
+    config: RunnableConfig = None
+) -> str:
+    """Fetch and format tweets from Twitter X API based on search queries.
+
+    Args:
+        queries: List of search queries to execute on Twitter
+        max_results: Maximum number of tweets to return per query
+        config: Runtime configuration for API keys
+
+    Returns:
+        Formatted string containing tweet information including content, author, metrics, and URLs
+    """
+    try:
+        import tweepy
+    except ImportError:
+        return "Error: tweepy library not installed. Please install it with: pip install tweepy"
+
+    # Step 1: Get Twitter API credentials
+    twitter_bearer_token = get_twitter_bearer_token(config)
+    if not twitter_bearer_token:
+        return "Error: Twitter Bearer Token not configured. Please set TWITTER_BEARER_TOKEN in your environment variables."
+
+    # Step 2: Initialize Twitter API client
+    try:
+        client = tweepy.Client(bearer_token=twitter_bearer_token)
+    except Exception as e:
+        return f"Error initializing Twitter client: {str(e)}"
+
+    # Step 3: Execute search queries
+    all_tweets = []
+    for query in queries:
+        try:
+            # Search for tweets with extended fields
+            response = client.search_recent_tweets(
+                query=query,
+                max_results=min(max_results, 100),  # API limit is 100
+                tweet_fields=['created_at', 'public_metrics', 'author_id', 'entities'],
+                user_fields=['username', 'name', 'verified'],
+                expansions=['author_id']
+            )
+
+            if response.data:
+                # Create user lookup dictionary
+                users = {user.id: user for user in (response.includes.get('users', []) if response.includes else [])}
+
+                for tweet in response.data:
+                    author = users.get(tweet.author_id)
+                    all_tweets.append({
+                        'query': query,
+                        'tweet_id': tweet.id,
+                        'text': tweet.text,
+                        'author_name': author.name if author else 'Unknown',
+                        'author_username': author.username if author else 'unknown',
+                        'author_verified': author.verified if author and hasattr(author, 'verified') else False,
+                        'created_at': tweet.created_at,
+                        'likes': tweet.public_metrics.get('like_count', 0) if tweet.public_metrics else 0,
+                        'retweets': tweet.public_metrics.get('retweet_count', 0) if tweet.public_metrics else 0,
+                        'replies': tweet.public_metrics.get('reply_count', 0) if tweet.public_metrics else 0,
+                        'url': f"https://twitter.com/{author.username if author else 'i'}/status/{tweet.id}"
+                    })
+        except tweepy.TweepyException as e:
+            # Handle API errors gracefully
+            logging.warning(f"Twitter search failed for query '{query}': {str(e)}")
+            continue
+        except Exception as e:
+            logging.warning(f"Unexpected error searching Twitter for query '{query}': {str(e)}")
+            continue
+
+    # Step 4: Format the results
+    if not all_tweets:
+        return "No tweets found for the given queries. Please try different search terms or check your API credentials."
+
+    formatted_output = "Twitter Search Results:\n\n"
+    for i, tweet in enumerate(all_tweets):
+        verified_badge = " ✓" if tweet['author_verified'] else ""
+        formatted_output += f"\n--- TWEET {i+1} ---\n"
+        formatted_output += f"Author: {tweet['author_name']} (@{tweet['author_username']}){verified_badge}\n"
+        formatted_output += f"Posted: {tweet['created_at']}\n"
+        formatted_output += f"URL: {tweet['url']}\n\n"
+        formatted_output += f"Content:\n{tweet['text']}\n\n"
+        formatted_output += f"Engagement: {tweet['likes']} likes | {tweet['retweets']} retweets | {tweet['replies']} replies\n"
+        formatted_output += f"Query: {tweet['query']}\n"
+        formatted_output += "-" * 80 + "\n"
+
+    return formatted_output
+
+##########################
 # Reflection Tool Utils
 ##########################
 
@@ -530,39 +628,49 @@ async def load_mcp_tools(
 
 async def get_search_tool(search_api: SearchAPI):
     """Configure and return search tools based on the specified API provider.
-    
+
     Args:
-        search_api: The search API provider to use (Anthropic, OpenAI, Tavily, or None)
-        
+        search_api: The search API provider to use (Anthropic, OpenAI, Tavily, Twitter, or None)
+
     Returns:
         List of configured search tool objects for the specified provider
     """
     if search_api == SearchAPI.ANTHROPIC:
         # Anthropic's native web search with usage limits
         return [{
-            "type": "web_search_20250305", 
-            "name": "web_search", 
+            "type": "web_search_20250305",
+            "name": "web_search",
             "max_uses": 5
         }]
-        
+
     elif search_api == SearchAPI.OPENAI:
         # OpenAI's web search preview functionality
         return [{"type": "web_search_preview"}]
-        
+
     elif search_api == SearchAPI.TAVILY:
         # Configure Tavily search tool with metadata
         search_tool = tavily_search
         search_tool.metadata = {
-            **(search_tool.metadata or {}), 
-            "type": "search", 
+            **(search_tool.metadata or {}),
+            "type": "search",
             "name": "web_search"
         }
         return [search_tool]
-        
+
+    elif search_api == SearchAPI.TWITTER:
+        # Configure Twitter search tool with metadata
+        search_tool = twitter_search
+        search_tool.metadata = {
+            **(search_tool.metadata or {}),
+            "type": "search",
+            "name": "twitter_search"
+        }
+        return [search_tool]
+
     elif search_api == SearchAPI.NONE:
         # No search functionality configured
         return []
-        
+
     # Default fallback for unknown search API types
     return []
     
@@ -923,3 +1031,14 @@ def get_tavily_api_key(config: RunnableConfig):
         return api_keys.get("TAVILY_API_KEY")
     else:
         return os.getenv("TAVILY_API_KEY")
+
+def get_twitter_bearer_token(config: RunnableConfig):
+    """Get Twitter Bearer Token from environment or config."""
+    should_get_from_config = os.getenv("GET_API_KEYS_FROM_CONFIG", "false")
+    if should_get_from_config.lower() == "true":
+        api_keys = config.get("configurable", {}).get("apiKeys", {})
+        if not api_keys:
+            return None
+        return api_keys.get("TWITTER_BEARER_TOKEN")
+    else:
+        return os.getenv("TWITTER_BEARER_TOKEN")

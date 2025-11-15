@@ -10,10 +10,11 @@ from pydantic import BaseModel, Field
 
 class SearchAPI(Enum):
     """Enumeration of available search API providers."""
-    
+
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
     TAVILY = "tavily"
+    TWITTER = "twitter"
     NONE = "none"
 
 class MCPConfig(BaseModel):
@@ -86,6 +87,7 @@ class Configuration(BaseModel):
                     {"label": "Tavily", "value": SearchAPI.TAVILY.value},
                     {"label": "OpenAI Native Web Search", "value": SearchAPI.OPENAI.value},
                     {"label": "Anthropic Native Web Search", "value": SearchAPI.ANTHROPIC.value},
+                    {"label": "Twitter X", "value": SearchAPI.TWITTER.value},
                     {"label": "None", "value": SearchAPI.NONE.value}
                 ]
             }

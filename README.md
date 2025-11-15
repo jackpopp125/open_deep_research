@@ -74,7 +74,12 @@ Open Deep Research supports a wide range of LLM providers via the [init_chat_mod
 
 #### Search API :mag:
 
-Open Deep Research supports a wide range of search tools. By default it uses the [Tavily](https://www.tavily.com/) search API. Has full MCP compatibility and work native web search for Anthropic and OpenAI. See the `search_api` and `mcp_config` fields in the [configuration.py](https://github.com/langchain-ai/open_deep_research/blob/main/src/open_deep_research/configuration.py) file for more details. This can be accessed via the LangGraph Studio UI. 
+Open Deep Research supports a wide range of search tools. By default it uses the [Tavily](https://www.tavily.com/) search API. Has full MCP compatibility and work native web search for Anthropic and OpenAI. It also supports Twitter X API for scraping and analyzing tweets. See the `search_api` and `mcp_config` fields in the [configuration.py](https://github.com/langchain-ai/open_deep_research/blob/main/src/open_deep_research/configuration.py) file for more details. This can be accessed via the LangGraph Studio UI.
+
+**Twitter X API Setup**: To use Twitter as a search tool, you'll need to:
+1. Obtain a [Twitter API Bearer Token](https://developer.twitter.com/en/docs/authentication/oauth-2-0/bearer-tokens) from the Twitter Developer Portal
+2. Add `TWITTER_BEARER_TOKEN=your_token_here` to your `.env` file
+3. Select "Twitter X" as your search API in the LangGraph Studio UI configuration 
 
 #### Other 
 
